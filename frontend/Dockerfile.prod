@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+RUN test -s public/cadesplugin_api.js && npm run build && cmp public/cadesplugin_api.js dist/cadesplugin_api.js
 
 FROM nginx:1.27-alpine
 COPY --from=builder /app/dist /usr/share/nginx/html
