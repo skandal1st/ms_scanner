@@ -1174,6 +1174,12 @@ html, body, #root { height: 100%; }
 .physical-count .field select, .physical-count .field input { box-sizing: border-box; min-height: 44px; padding: 8px; border: 1px solid #dce3ec; border-radius: 6px; font: inherit; background: #fff; max-width: 100%; }
 .physical-count fieldset { border: 1px solid #dce3ec; border-radius: 8px; padding: 12px; }
 /* Search history: source-labelled events and a separately dated CZ observation. */
+.mark-suggestions { margin-top: 16px; padding: 12px 16px; background: var(--surface-2); border-radius: var(--r-md); }
+.mark-suggestions h3 { margin: 0; font-size: 15px; }
+.mark-suggestions p { margin: 6px 0 0; }
+.mark-suggestions ul { margin: 0; padding: 0; list-style: none; }
+.mark-suggestions li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; overflow-wrap: anywhere; }
+.mark-suggestions li + li { margin-top: 10px; border-top: 1px solid var(--ms-border-light); }
 .mark-chronology { margin-top: 24px; color: var(--ms-text); }
 .mark-chronology__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .mark-chronology h2 { font-size: 16px; margin: 0; }

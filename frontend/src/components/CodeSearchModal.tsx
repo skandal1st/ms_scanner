@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { scansApi, markHistoryApi, type CodeSearchHit, type UpdSearchHit, type MarkHistoryResponse } from '../api/client'
+import { scansApi, markHistoryApi, type CodeSearchHit, type UpdSearchHit, type MarkHistoryResponse, type SimilarMarkHit } from '../api/client'
 import { normalizeScannerInput } from '../lib/scannerLayout'
 import { MarkChronology } from './MarkChronology'
 import { captureSerialScans } from '../lib/serialScanCapture'
@@ -43,6 +43,7 @@ export function CodeSearchModal({ open, onClose, serial }: Props) {
   const [value, setValue] = useState('')
   const [hits, setHits] = useState<CodeSearchHit[] | null>(null)
   const [upds, setUpds] = useState<UpdSearchHit[]>([])
+  const [suggestions, setSuggestions] = useState<SimilarMarkHit[]>([])
   const [edoSyncedAt, setEdoSyncedAt] = useState<string | null>(null)
   const [unparsedOutgoing, setUnparsedOutgoing] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -61,6 +62,7 @@ export function CodeSearchModal({ open, onClose, serial }: Props) {
       setLoading(false)
       setHits(null)
       setUpds([])
+      setSuggestions([])
       setEdoSyncedAt(null)
       setUnparsedOutgoing(0)
       setError(null)
@@ -127,6 +129,7 @@ export function CodeSearchModal({ open, onClose, serial }: Props) {
     setUnparsedOutgoing(0)
     setHits(null)
     setUpds([])
+    setSuggestions([])
     setSearchedCode(code)
     setHistory(null)
     void loadHistory(code, id)
@@ -135,6 +138,7 @@ export function CodeSearchModal({ open, onClose, serial }: Props) {
       if (id !== requestId.current) return
       setHits(data.scans)
       setUpds(data.upds)
+      setSuggestions(data.suggestions ?? [])
       setEdoSyncedAt(data.edo_synced_at ?? null)
       setUnparsedOutgoing(data.edo_unparsed_outgoing_documents ?? 0)
     } catch (e) {
@@ -201,6 +205,23 @@ export function CodeSearchModal({ open, onClose, serial }: Props) {
           </div>
 
           {error && <p className="hint" style={{ color: 'var(--ms-error)' }}>{error}</p>}
+
+          {suggestions.length > 0 && (
+            <section className="mark-suggestions" aria-label="Похожие марки из приёмок">
+              <h3>Похожие марки из приёмок</h3>
+              <p>Серийный номер в запросе <code>{suggestions[0].input_serial}</code>. Выберите марку, чтобы посмотреть её историю.</p>
+              <ul>{suggestions.map(hit => (
+                <li key={hit.code}>
+                  <div>
+                    <strong><code>{hit.serial}</code></strong> · {hit.reason}
+                    <div className="text-muted">{hit.receipt} · Скан от {new Date(hit.scanned_at).toLocaleDateString('ru', { timeZone: 'Europe/Moscow' })}</div>
+                  </div>
+                  <button type="button" className="button button--sm" aria-label={`Открыть историю марки ${hit.serial}`}
+                    onClick={() => { setValue(hit.code); void runSearch(hit.code) }}>Открыть историю</button>
+                </li>
+              ))}</ul>
+            </section>
+          )}
 
           {searchedCode && <MarkChronology scans={hits || []} upds={upds} history={history}
             loading={historyLoading} documentsLoading={loading} error={historyError}

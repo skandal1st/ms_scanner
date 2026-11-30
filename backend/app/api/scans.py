@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, or_, func
 from sqlalchemy.exc import IntegrityError
-from pydantic import BaseModel, computed_field, field_serializer
+from pydantic import BaseModel, Field, computed_field, field_serializer
 from redis.exceptions import RedisError
 from app.services.cz_status import localize_cz_error, localize_cz_verification
-from typing import List, Optional, Literal
+from typing import Annotated, List, Optional, Literal
 from uuid import UUID
 from datetime import datetime, timezone
 
@@ -125,10 +125,20 @@ class UpdSearchHit(BaseModel):
     gtin: Optional[str] = None
 
 
+class SimilarMarkHit(BaseModel):
+    code: str
+    input_serial: str
+    serial: str
+    reason: str
+    receipt: str
+    scanned_at: datetime
+
+
 class CodeSearchResponse(BaseModel):
     """Ответ /scans/search: марка в документах приложения + в УПД ЭДО (вход./исход.)."""
     scans: List[CodeSearchHit]
     upds: List[UpdSearchHit]
+    suggestions: list[SimilarMarkHit] = Field(default_factory=list)
     edo_synced_at: Optional[datetime] = None
     edo_unparsed_outgoing_documents: int = 0
 
@@ -1029,6 +1039,7 @@ async def search_scans_by_code(
     code: str = Query(..., min_length=1, description="Код маркировки (KM или SSCC)"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    profile_id: Annotated[UUID | None, Header(alias='X-Organization-Profile')] = None,
 ):
     """
     Найти все места, где встречается указанный код маркировки:
@@ -1118,7 +1129,12 @@ async def search_scans_by_code(
     unparsed = (await db.execute(select(func.count()).select_from(EdoDocument).where(
         EdoDocument.user_id == current_user.id, EdoDocument.direction == 'Исходящий',
         EdoDocument.marks_parsed.is_(False)))).scalar_one()
-    return CodeSearchResponse(scans=scans, upds=upds, edo_synced_at=synced_at,
+    # The damaged scan itself can be an exact hit in an outgoing draft.
+    confirmed = upds or any(hit.status in (ScanStatus.valid, ScanStatus.overflow, ScanStatus.ms_approved)
+                            or hit.accepted_without_cz for hit in scans)
+    from app.services.similar_marks import find_similar_marks
+    suggestions = [] if confirmed else await find_similar_marks(db, current_user.id, profile_id, code)
+    return CodeSearchResponse(scans=scans, upds=upds, suggestions=suggestions, edo_synced_at=synced_at,
                               edo_unparsed_outgoing_documents=unparsed)
 
 

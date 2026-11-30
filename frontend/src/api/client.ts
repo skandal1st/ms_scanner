@@ -687,8 +687,18 @@ export interface UpdSearchHit {
 export interface CodeSearchResponse {
   scans: CodeSearchHit[]
   upds: UpdSearchHit[]
+  suggestions?: SimilarMarkHit[]
   edo_synced_at?: string | null
   edo_unparsed_outgoing_documents?: number
+}
+
+export interface SimilarMarkHit {
+  code: string
+  input_serial: string
+  serial: string
+  reason: string
+  receipt: string
+  scanned_at: string
 }
 
 export interface MarkCurrentInfo {
