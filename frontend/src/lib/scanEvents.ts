@@ -3,6 +3,8 @@ import type { DocumentEvent } from '../hooks/useDocumentLive'
 
 /** Discovery may finish over WS before the initial POST reaches the terminal. */
 export function preferResolvedScan(existing: Scan | undefined, incoming: Scan): Scan {
+  if (existing?.verification?.restored_from_receipt && existing.id === incoming.id &&
+      existing.code !== incoming.code && incoming.status === 'scanned') return existing
   const pendingSource = incoming.verification?.source
   if (existing && pendingSource === 'packaging_recheck'
       && existing.verification?.packaging_request_id === incoming.verification?.request_id) return existing

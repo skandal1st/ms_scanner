@@ -493,7 +493,7 @@ async def _persist_assigned_gtin_async(user_id: str, gtin: str, product_id: str,
 def verify_code_task(self, scan_id: str, _code: str, user_id: str):
     """Проверить код маркировки и обновить статус скана."""
     try:
-        _run(_verify_code_async(scan_id, user_id))
+        _run(_verify_code_async(scan_id, user_id, expected_code=_code))
     except Exception as exc:
         logger.error("verify_code.error", scan_id=scan_id, error=str(exc))
         raise self.retry(exc=exc, countdown=5 * (2 ** self.request.retries))
@@ -587,7 +587,7 @@ async def _unpack_scan_async(scan_id, user_id, old_status):
                               box_expanded=getattr(scan, 'box_expanded', False))
 
 
-async def _verify_code_async(scan_id: str, user_id: str, precheck=None):
+async def _verify_code_async(scan_id: str, user_id: str, precheck=None, expected_code=None):
     from app.db.session import AsyncSessionLocal
     from app.db.models import Scan, ScanStatus, Document, Integration
     from app.services.chestnyznak import ChestnyZnakService, verify_code_local_gs1
@@ -601,6 +601,39 @@ async def _verify_code_async(scan_id: str, user_id: str, precheck=None):
         if not scan:
             logger.error("verify_code.scan_not_found", scan_id=scan_id)
             return
+        if (expected_code or getattr(precheck, 'code', None)) not in (None, scan.code):
+            return
+        from app.services import receipt_serial
+        restored = False
+        if (not settings.CZ_MOCK_MODE and not scan.is_box and not scan.child_codes
+                and receipt_serial.SHORT.fullmatch(scan.code)):
+            from app.db.models import DocumentKind, DocumentStatus
+            from app.services.document_guard import editable_document
+            from app.services.scan_verification import check_scans
+            doc = await db.get(Document, scan.document_id)
+            if doc and doc.kind == DocumentKind.demand:
+                if str(doc.user_id) != str(user_id) or doc.status != DocumentStatus.draft:
+                    return
+                short = scan.code
+                before = (scan.status, scan.verified_at, doc.organization_profile_id, doc.moysklad_organization_id)
+                token = await _get_cz_token(db, user_id, doc.id)
+                source = await _get_cz_source(db, user_id, doc.id)
+                inn = source.cz_inn if source else None
+                cz = ChestnyZnakService(token=token, mock=False, product_groups=source.cz_product_groups) if token and source else None
+                original = precheck or (await check_scans(cz, [scan], inn))[short]
+                checked = await receipt_serial.confirm(db, scan, doc, cz, inn, original)
+                # Another scan/check or the shipment itself may have finished during CZ I/O.
+                doc = await editable_document(db, doc.id, user_id)
+                scan = await db.get(Scan, scan.id, with_for_update=True, populate_existing=True)
+                if (not scan or scan.code != short or scan.status not in (
+                        ScanStatus.scanned, ScanStatus.invalid, ScanStatus.valid, ScanStatus.overflow, ScanStatus.unknown_product)):
+                    return
+                if before != (scan.status, scan.verified_at, doc.organization_profile_id, doc.moysklad_organization_id):
+                    return
+                precheck = checked
+                if checked.code != short:
+                    precheck = await receipt_serial.apply_repair(db, doc, scan, original, checked)
+                    restored = scan.code != short
         if scan.is_box and not scan.box_quantity:
             from app.services.sscc_discovery import discover_sscc
             await discover_sscc(scan_id, user_id)
@@ -614,6 +647,8 @@ async def _verify_code_async(scan_id: str, user_id: str, precheck=None):
             strict = getattr(precheck, 'verification', None)
             if strict is not None:
                 previous = getattr(scan, 'verification', None) or {}
+                if previous.get('restored_from_receipt'):
+                    strict = {**strict, 'restored_from_receipt': True}
                 if previous.get('ms_error'):
                     strict = {**strict, 'ms_error': previous['ms_error'], 'ms_error_at': previous.get('ms_error_at')}
                 scan.verification = strict
@@ -913,6 +948,9 @@ async def _verify_code_async(scan_id: str, user_id: str, precheck=None):
             status=scan.status,
             gtin=scan.gtin,
         )
+        if restored:
+            from app.services.scan_events import publish_scan
+            await publish_scan(user_id, scan)
 
         # Пуш через Redis pub/sub → WebSocket менеджер
         await _push_ws_update(

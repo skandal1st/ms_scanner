@@ -36,6 +36,7 @@ from app.services.chestnyznak import (
 from app.services.gtin_cz_group import get_cached_pg
 from app.services.scan_input import decode_base64_mark
 from app.services import serial_diagnostics
+from app.services import receipt_serial
 from app.services.applied_shipment import (
     ShipmentInclusionReason, can_include_applied, include_shipment_marks, reserves_mark, shipment_inclusion_reason,
 )
@@ -315,6 +316,21 @@ async def _create_scan_record(
     gtin = gtin_override if is_box else extract_gtin(code)
 
     doc_obj = await editable_document(db, document_id, current_user_id)
+    short_serial = (doc_obj.kind == DocumentKind.demand and not is_box
+                    and bool(receipt_serial.SHORT.fullmatch(code)) and not settings.CZ_MOCK_MODE)
+    conflict_code = Scan.code == code
+    if doc_obj.kind == DocumentKind.demand and not is_box:
+        cis = await receipt_serial.lock_unit(db, current_user_id, code)
+        if cis:
+            conflict_code = receipt_serial.same_unit(cis, code)
+            repaired = await db.scalar(select(Scan).where(Scan.document_id == document_id,
+                Scan.verification['restored_from_receipt'].astext == 'true', conflict_code).limit(1))
+            if repaired:
+                return repaired, True
+    if short_serial:
+        repaired = await receipt_serial.existing_repair(db, document_id, code)
+        if repaired is not None:
+            return repaired, True
 
     initial_name = None
     if moysklad_product_id and doc_obj.plan:
@@ -329,7 +345,7 @@ async def _create_scan_record(
         select(Document.name)
         .join(Scan, Scan.document_id == Document.id)
         .where(
-            Scan.code == code,
+            conflict_code,
             Document.user_id == current_user_id,
             Document.id != document_id,
             Document.kind == doc_obj.kind,
@@ -436,7 +452,7 @@ async def _create_scan_record(
         keep_aggregate=bool(not is_box and box_quantity and box_quantity > 1),
     )
     from app.services.scan_packaging import needs_packaging_discovery
-    discover_packaging = (not is_box and local_status == ScanStatus.scanned
+    discover_packaging = (not is_box and not short_serial and local_status == ScanStatus.scanned
                           and (known_packaging or needs_packaging_discovery(doc_obj.plan, gtin, resolved_pid, box_quantity)))
     if discover_packaging and resolved_pid and not box_quantity and not known_packaging:
         from app.services.scan_packaging_cache import has_confirmed_unit
@@ -558,6 +574,12 @@ async def _create_scan_record(
             scan.error_message = 'Не удалось запустить проверку короба. Удалите короб и отсканируйте повторно.'
             await db.commit()
             await publish_scan(current_user_id, scan)
+    elif short_serial and scan.status == ScanStatus.scanned:
+        from app.worker.tasks import verify_code_task
+        try:
+            verify_code_task.delay(str(scan.id), code, str(current_user_id))
+        except Exception:
+            logger.warning('scan.serial_check.enqueue_failed', scan_id=str(scan.id))
     elif discover_packaging:
         from app.worker.tasks import resolve_scan_packaging_task
         try:
@@ -852,7 +874,15 @@ async def serial_attempts(document_id: UUID, body: SerialDiagnosticsLookup,
                           current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     await _ensure_document_owner(document_id, current_user, db)
     try:
-        return await serial_diagnostics.attempts(document_id, body.code)
+        attempts = await serial_diagnostics.attempts(document_id, body.code)
+        matched = receipt_serial.UNIT.fullmatch(body.code)
+        if matched and 'GS' in matched[2]:
+            raw = await db.scalar(select(Scan.original_code).where(Scan.document_id == document_id, Scan.code == body.code))
+            short = (decode_base64_mark(raw) or raw) if raw else None
+            if short and body.code in receipt_serial.variants(short).values():
+                attempts.extend(await serial_diagnostics.attempts(document_id, short))
+                attempts.sort(key=lambda item: item.received_at, reverse=True)
+        return attempts[:10]
     except (RedisError, OSError) as exc:
         raise HTTPException(503, 'Не удалось загрузить диагностику COM-скана.') from exc
 

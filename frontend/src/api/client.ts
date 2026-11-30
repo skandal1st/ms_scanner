@@ -633,6 +633,7 @@ export interface Scan {
     request_id?: string
     packaging_checked_at?: string
     packaging_rule_saved?: boolean
+    restored_from_receipt?: boolean
     packaging_request_id?: string
     packaging_message?: string
     checked_at?: string | null

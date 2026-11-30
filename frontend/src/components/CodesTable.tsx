@@ -334,6 +334,9 @@ function ScanRow({
               <code>{scan.code}</code>
             </div>
             <SerialDiagnostics documentId={scan.document_id} code={scan.code} />
+            {scan.verification?.restored_from_receipt && <div>
+              Буквы GS восстановлены по приёмке. Исходный скан <code>{scan.original_code?.replace(/\x1d/g, '⟨1D⟩')}</code>
+            </div>}
             {scan.gtin && (
               <div className="scans-expanded__row">
                 <span className="scans-expanded__label">GTIN:</span>

@@ -1366,8 +1366,13 @@ class ChestnyZnakService:
         )
         return [results[c] for c in order]
 
+    async def check_full_code(self, code: str) -> tuple[bool, bool]:
+        """A recovered serial needs an explicit result:true for this exact full mark."""
+        valid, uncertain = await self._cises_check_valid([code], require_positive=True)
+        return code in valid, uncertain
+
     async def _cises_check_valid(
-        self, codes: list[str]
+        self, codes: list[str], *, require_positive: bool = False,
     ) -> tuple[set[str], bool]:
         """Проверить годность кодов через True API cises/check (перебор товарных групп).
 
@@ -1448,6 +1453,8 @@ class ChestnyZnakService:
                     valid_origs.add(key_to_orig[k])
                 remaining = []
                 break
+            if require_positive:
+                continue
             if isinstance(body.get("codes"), list):
                 invalid_wire = {c for c in body["codes"] if isinstance(c, str)}
                 # An unexpected response must not accidentally validate every scan.
