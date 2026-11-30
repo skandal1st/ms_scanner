@@ -694,6 +694,8 @@ export interface CodeSearchResponse {
 
 export interface SimilarMarkHit {
   code: string
+  copy_code: string
+  copy_source: 'receipt' | 'input_tail' | 'cis'
   input_serial: string
   serial: string
   reason: string

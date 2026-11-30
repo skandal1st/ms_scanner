@@ -127,6 +127,8 @@ class UpdSearchHit(BaseModel):
 
 class SimilarMarkHit(BaseModel):
     code: str
+    copy_code: str
+    copy_source: Literal['receipt', 'input_tail', 'cis']
     input_serial: str
     serial: str
     reason: str

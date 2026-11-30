@@ -8,7 +8,7 @@ from sqlalchemy.pool import NullPool
 from app.api.scans import search_scans_by_code
 from app.core.config import settings
 from app.db.models import Base, Document, OrganizationProfile, Scan, User
-from app.services.similar_marks import serial_difference, unit_parts
+from app.services.similar_marks import copy_value, serial_difference, unit_parts
 
 
 PREFIX = '010462718329678321'
@@ -28,8 +28,23 @@ def test_serial_edits(typed, stored, priority):
 
 @pytest.mark.parametrize('separator', ['\x1d', '<GS>', '␝', '%C1', ''])
 def test_pasted_crypto_separator(separator):
-    assert unit_parts(PREFIX + 'hE;en' + separator + '936OSG') == ('04627183296783', 'hE;en', '936OSG')
+    query = unit_parts(PREFIX + 'hE;en' + separator + '936OSG')
+    assert copy_value(query, unit_parts(PREFIX + 'hE;GSen')) == (PREFIX + 'hE;GSen\x1d936OSG', 'input_tail')
     assert unit_parts('00' + '0' * 18) is None
+
+
+@pytest.mark.parametrize(('query', 'receipt', 'value', 'source'), [
+    ('010464027597302721LdEp:\x1d93hP4P', '010464027597302721LdEp:GS',
+     '010464027597302721LdEp:GS\x1d93hP4P', 'input_tail'),
+    (PREFIX+'hE;en', '(01)04627183296783(21)hE;GSen<GS>936OSG', PREFIX+'hE;GSen\x1d936OSG', 'receipt'),
+    (PREFIX+'hE;en', PREFIX+'hE;GSen', PREFIX+'hE;GSen', 'cis'),
+    ('04627183296783abcdefX1234TAIL', '04627183296783abcdefY', '04627183296783abcdefY1234TAIL', 'input_tail'),
+    (PREFIX+'abcdefX', '04627183296783abcdefY1234TAIL', '04627183296783abcdefY1234TAIL', 'receipt'),
+    (PREFIX+'abcdefX\x1d91ABCD\x1d92signature', PREFIX+'abcdefY',
+     PREFIX+'abcdefY\x1d91ABCD\x1d92signature', 'input_tail'),
+])
+def test_copy_payload_preserves_full_code_format(query, receipt, value, source):
+    assert copy_value(unit_parts(query), unit_parts(receipt)) == (value, source)
 
 
 @pytest.mark.skipif(os.getenv('AUDIT_POSTGRES') != '1', reason='isolated PostgreSQL required')
@@ -54,9 +69,12 @@ async def test_suggestions_alongside_invalid_hit_and_exact_lookup():
             db.add_all([receipt, draft, elsewhere, outsider, outgoing])
             await db.flush()
             correct = PREFIX + 'hE;GSen'
+            near = [PREFIX + 'hE;e' + letter for letter in 'abcde']
             db.add_all([
                 Scan(document_id=outgoing.id, code=SHORT, status='invalid'),
                 Scan(document_id=receipt.id, code=correct, status='valid'),
+                *[Scan(document_id=receipt.id, code=code, status='valid') for code in near],
+                Scan(document_id=receipt.id, code=near[0]+'\x1d936OSG', status='valid'),
                 Scan(document_id=receipt.id, code='box', is_box=True,
                      child_codes=[correct, PREFIX + 'GShE;en'], status='valid'),
                 Scan(document_id=receipt.id, code=PREFIX+'hE;eX\x1d93DIFF', status='valid'),
@@ -69,8 +87,11 @@ async def test_suggestions_alongside_invalid_hit_and_exact_lookup():
             await db.commit()
             found = await search_scans_by_code(SHORT, user, db, active.id)
             assert [row.status.value for row in found.scans] == ['invalid']
-            assert {row.code for row in found.suggestions} == {correct, PREFIX+'GShE;en'}
-            assert len(found.suggestions) == 2
+            assert len(found.suggestions) == 7
+            assert {row.serial for row in found.suggestions} == {'hE;GSen', 'GShE;en', *(code[18:] for code in near)}
+            for row in found.suggestions:
+                assert row.copy_code == PREFIX + row.serial + '\x1d936OSG'
+                assert row.copy_source == ('receipt' if row.serial == near[0][18:] else 'input_tail')
             assert all(row.receipt == 'УПД № 339' and row.input_serial == 'hE;en' for row in found.suggestions)
             exact = await search_scans_by_code(correct, user, db, active.id)
             assert exact.scans and not exact.suggestions

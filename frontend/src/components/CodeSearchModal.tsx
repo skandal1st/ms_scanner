@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { scansApi, markHistoryApi, type CodeSearchHit, type UpdSearchHit, type MarkHistoryResponse, type SimilarMarkHit } from '../api/client'
 import { normalizeScannerInput } from '../lib/scannerLayout'
 import { MarkChronology } from './MarkChronology'
+import { SimilarMarkSuggestions } from './SimilarMarkSuggestions'
 import { captureSerialScans } from '../lib/serialScanCapture'
 import { SerialScannerStatus } from './SerialScannerStatus'
 import type { UseSerialScannerResult } from '../hooks/useSerialScanner'
@@ -119,7 +120,7 @@ export function CodeSearchModal({ open, onClose, serial }: Props) {
     }
   }
 
-  const runSearch = async (raw: string) => {
+  const runSearch = async (raw: string, keepSuggestions = false) => {
     const code = normalizeScannerInput(raw).trim()
     if (!code) return
     const id = ++requestId.current
@@ -129,7 +130,7 @@ export function CodeSearchModal({ open, onClose, serial }: Props) {
     setUnparsedOutgoing(0)
     setHits(null)
     setUpds([])
-    setSuggestions([])
+    if (!keepSuggestions) setSuggestions([])
     setSearchedCode(code)
     setHistory(null)
     void loadHistory(code, id)
@@ -138,7 +139,7 @@ export function CodeSearchModal({ open, onClose, serial }: Props) {
       if (id !== requestId.current) return
       setHits(data.scans)
       setUpds(data.upds)
-      setSuggestions(data.suggestions ?? [])
+      if (!keepSuggestions) setSuggestions(data.suggestions ?? [])
       setEdoSyncedAt(data.edo_synced_at ?? null)
       setUnparsedOutgoing(data.edo_unparsed_outgoing_documents ?? 0)
     } catch (e) {
@@ -206,22 +207,8 @@ export function CodeSearchModal({ open, onClose, serial }: Props) {
 
           {error && <p className="hint" style={{ color: 'var(--ms-error)' }}>{error}</p>}
 
-          {suggestions.length > 0 && (
-            <section className="mark-suggestions" aria-label="Похожие марки из приёмок">
-              <h3>Похожие марки из приёмок</h3>
-              <p>Серийный номер в запросе <code>{suggestions[0].input_serial}</code>. Выберите марку, чтобы посмотреть её историю.</p>
-              <ul>{suggestions.map(hit => (
-                <li key={hit.code}>
-                  <div>
-                    <strong><code>{hit.serial}</code></strong> · {hit.reason}
-                    <div className="text-muted">{hit.receipt} · Скан от {new Date(hit.scanned_at).toLocaleDateString('ru', { timeZone: 'Europe/Moscow' })}</div>
-                  </div>
-                  <button type="button" className="button button--sm" aria-label={`Открыть историю марки ${hit.serial}`}
-                    onClick={() => { setValue(hit.code); void runSearch(hit.code) }}>Открыть историю</button>
-                </li>
-              ))}</ul>
-            </section>
-          )}
+          {suggestions.length > 0 && <SimilarMarkSuggestions hits={suggestions} viewedCode={searchedCode}
+            onOpen={code => { setValue(code); void runSearch(code, true) }} />}
 
           {searchedCode && <MarkChronology scans={hits || []} upds={upds} history={history}
             loading={historyLoading} documentsLoading={loading} error={historyError}
