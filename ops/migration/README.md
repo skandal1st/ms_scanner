@@ -91,9 +91,11 @@ docker compose -p ms_scanner -f docker-compose.prod.yml run --rm backend alembic
 docker compose -p ms_scanner -f docker-compose.prod.yml up -d backend worker frontend
 ```
 
-Конфигурация Caddy на сервере включает оба виджета и отличается от базовой
-конфигурации Git. Сохранять её при обновлениях. Рабочие образы дополнительно
-помечены обычными Compose-именами для штатных команд обслуживания.
+Дополнительные сайты Caddy для этого VPS сохранены в
+[`Caddyfile.production-sites`](Caddyfile.production-sites). На сервере эти
+блоки идут после основного сайта в `/root/ms_scanner/Caddyfile`. Сохранять
+их при обновлении или восстановлении конфигурации. Рабочие образы
+дополнительно помечены обычными Compose-именами для штатных команд обслуживания.
 
 Для сверки: `/opt/ms_sverka`, `--env-file .env.vendor`, проект `ms_sverka`,
 `docker-compose.pilot.yml`, переменная

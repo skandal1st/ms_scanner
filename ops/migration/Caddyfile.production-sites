@@ -1,0 +1,32 @@
+# Additional site blocks used by Caddy on the production VPS.
+sverka.skandata.ru {
+    request_body {
+        max_size 64KB
+    }
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy ms-sverka:8766 {
+        header_up Host sverka.skandata.ru
+    }
+    # Access logging can expose the iframe context in URLs or headers.
+}
+
+otgruzka.skandata.ru {
+    encode gzip
+    request_body {
+        max_size 8MB
+    }
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy ms-order-import:8767 {
+        header_up Host otgruzka.skandata.ru
+    }
+}
+
+fields.skandata.ru {
+    encode zstd gzip
+    reverse_proxy ms-fields:8768
+}
+
+test.skandata.ru {
+    encode gzip
+    reverse_proxy 172.18.0.1:18881
+}
