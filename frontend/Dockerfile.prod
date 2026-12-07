@@ -3,7 +3,10 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-RUN test -s public/cadesplugin_api.js && npm run build && cmp public/cadesplugin_api.js dist/cadesplugin_api.js
+# Official CryptoPro loader 2.4.5, including its UTF-8 BOM.
+RUN echo 'd54cfe9186c4b6dbe9ed73d83f289d31da7b50000b48ba3e7c278e820578086b  public/cadesplugin_api.js' | sha256sum -c - \
+    && npm run build \
+    && cmp public/cadesplugin_api.js dist/cadesplugin_api.js
 
 FROM nginx:1.27-alpine
 COPY --from=builder /app/dist /usr/share/nginx/html

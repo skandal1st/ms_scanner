@@ -124,7 +124,7 @@ PWA кеширует только публичную оболочку. API, то
 
 Для перехода на реальный ЧЗ нужно:
 1. У клиента должен быть **УКЭП** (квалифицированная подпись на токене Рутокен/JaCarta) и установленный **КриптоПро CSP**.
-2. На рабочих местах кладовщиков установить **КриптоПро ЭЦП Browser plug-in** + положить файл `cadesplugin_api.js` (из дистрибутива КриптоПро) в `frontend/public/`.
+2. На рабочих местах кладовщиков установить **КриптоПро ЭЦП Browser plug-in** и расширение для браузера. Для сборки положить официальный [`cadesplugin_api.js` версии 2.4.5](https://cryptopro.ru/sites/default/files/products/cades/cadesplugin_api.js) в `frontend/public/`. Файл поставляется отдельно от Git. Продовая сборка сверяет SHA-256 в `frontend/Dockerfile.prod`, поэтому сохраняйте исходные байты, включая BOM. При обновлении версии меняйте контрольную сумму и параметр `?v=` в `frontend/index.html` вместе.
 3. В `.env`: `CZ_MOCK_MODE=false`, `CZ_AUTH_METHOD=cprob_plugin`, `CZ_API_BASE_URL=https://markirovka.crpt.ru` (для прода) или `https://markirovka.sandbox.crptech.ru` (sandbox).
 4. Пересобрать фронт и backend.
 
