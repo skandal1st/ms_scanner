@@ -231,15 +231,25 @@ async def moysklad_launch(
 
     vendor_jwt = _build_vendor_jwt(body.appId)
     url = f"{settings.MOYSKLAD_VENDOR_BASE}/context/{body.contextKey}"
-    async with httpx.AsyncClient(timeout=15) as client:
-        resp = await client.post(
-            url,
-            headers={
-                "Authorization": f"Bearer {vendor_jwt}",
-                "Accept": "application/json",
-                "Accept-Encoding": "gzip",
-            },
-        )
+    # httpx retries only connection errors and connection timeouts here.
+    transport = httpx.AsyncHTTPTransport(retries=1)
+    try:
+        async with httpx.AsyncClient(timeout=15, transport=transport) as client:
+            resp = await client.post(
+                url,
+                headers={
+                    "Authorization": f"Bearer {vendor_jwt}",
+                    "Accept": "application/json",
+                    "Accept-Encoding": "gzip",
+                },
+            )
+    except httpx.TransportError as exc:
+        logger.warning("ms_launch.context_unreachable", error_type=type(exc).__name__)
+        raise HTTPException(503, "МойСклад временно недоступен. Повторите попытку.") from exc
+
+    if resp.status_code == 429 or resp.status_code >= 500:
+        logger.warning("ms_launch.context_unavailable", status=resp.status_code)
+        raise HTTPException(503, "МойСклад временно недоступен. Повторите попытку.")
 
     if resp.status_code != 200:
         logger.warning(

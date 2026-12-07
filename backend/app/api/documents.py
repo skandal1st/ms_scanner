@@ -224,11 +224,18 @@ async def list_moysklad_documents(
     """Список МС-документов выбранного типа (supply/demand/loss/move/salesreturn)."""
     _ensure_supported_kind(kind)
     ms = await _get_ms_service(current_user, db)
-    return await ms.get_documents(
-        kind,
-        search=search,
-        organization_id=profile.moysklad_organization_id,
-    )
+    try:
+        return await ms.get_documents(
+            kind,
+            search=search,
+            organization_id=profile.moysklad_organization_id,
+        )
+    except httpx.TransportError as exc:
+        raise HTTPException(503, "МойСклад временно недоступен. Повторите попытку.") from exc
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in {429, 502, 503, 504}:
+            raise HTTPException(503, "МойСклад временно недоступен. Повторите попытку.") from exc
+        raise
 
 
 @router.get("/moysklad-supplies", response_model=List[MoySkladDocumentItem])

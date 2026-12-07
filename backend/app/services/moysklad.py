@@ -235,9 +235,10 @@ class MoySkladService:
 
         async def _fetch(extra: Dict[str, Any]) -> List[Dict[str, Any]]:
             async with httpx.AsyncClient(timeout=15) as client:
-                resp = await client.get(
+                resp = await self._request_with_retry(
+                    client,
+                    "GET",
                     f"{self.base_url}/entity/{kind}",
-                    headers=self.headers,
                     params={**base_params, **extra},
                 )
                 resp.raise_for_status()
