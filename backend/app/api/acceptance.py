@@ -948,6 +948,7 @@ async def _import_upd_bytes_traced(
         new_plan.append(plan_row)
         physical_plan.append({**plan_row, 'key': f'xml:{index}', 'position_key': position_keys[index],
             'product_name': pos.name, 'line_number': pos.line_number,
+            'unit_name': pos.unit_name,
             'items': [{'product_id': pid, 'gtin': gtin, 'quantity': pos.quantity, 'codes': codes}],
             'package_codes': pos.packages})
     # A supplier can put every mark on one price line. A second line without

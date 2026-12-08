@@ -136,6 +136,26 @@ def test_expanded_box_and_verified_mark_keep_their_xml_line():
     assert [(r['code'], r['price']) for r in prepared] == [('unit1', 80), ('unit2', 80), ('full', 95)]
 
 
+def test_upd_blocks_use_distinct_nested_marks_and_recalculate_unit_price():
+    line = {'unit_name': 'блок', 'line_number': 18, 'price': 100, 'vat': 22,
+            'package_codes': ['block1', 'block2'],
+            'items': [{'product_id': 'p', 'quantity': 2, 'codes': ['block1', 'block2']}]}
+    meta = {'physical_plan': [line]}
+    rows = [{'product_id': 'p', 'source_code': block, 'code': f'{block}-mark{i}'}
+            for block, count in [('block1', 2), ('block2', 3)]
+            for i in range(count)]
+    prepared = prepare_supply_rows(rows, [], meta)
+    assert len(prepared) == 5
+    assert {(r['expected_qty'], r['price'], r['vat']) for r in prepared} == {(5, 40, 22)}
+    assert prepare_supply_rows([], [], meta, preflight=True) == []
+    with pytest.raises(ValueError, match='нужен состав всех блоков'):
+        prepare_supply_rows(rows[:2], [], meta)
+    with pytest.raises(ValueError, match='нужен состав всех блоков'):
+        prepare_supply_without_cz([], meta)
+    with pytest.raises(ValueError, match='Одна вложенная марка'):
+        prepare_supply_rows(rows + [{**rows[0], 'source_code': 'block2'}], [], meta)
+
+
 def test_spare_slots_preserve_other_lines_marks_and_do_not_cross_products():
     lines = [{'items': [{'product_id': pid, 'codes': codes, 'quantity': qty}]}
              for pid, codes, qty in [('p', [], 2), ('other', [], 5), ('p', ['a', 'b', 'c'], 1),

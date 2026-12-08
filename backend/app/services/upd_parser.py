@@ -39,6 +39,7 @@ class ParsedPosition:
     vat: Optional[int] = None
     # Номер строки позиции в таблице УПД (НомСтр из <СведТов>).
     line_number: Optional[int] = None
+    unit_name: Optional[str] = None
 
 
 @dataclass
@@ -273,6 +274,7 @@ def parse_upd_503(xml_bytes: bytes) -> ParsedUpd:
                 price=_unit_price_with_vat(tov),
                 vat=_vat_rate(tov.get("НалСт")),
                 line_number=_int(tov.get("НомСтр")),
+                unit_name=(tov.get("НаимЕдИзм") or "").strip() or None,
             )
         )
 

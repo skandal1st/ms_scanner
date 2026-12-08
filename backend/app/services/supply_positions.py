@@ -92,9 +92,27 @@ def _prepare_product_rows(rows, plan, meta, include_marked):
     return sorted(result, key=lambda row: order.get(row.get('product_id'), len(order)))
 
 
+def _block_piece_quantity(line, group, block_count, number):
+    packages = set(line.get('package_codes') or [])
+    if len(packages) != block_count:
+        raise ValueError(f'Число кодов блоков в строке УПД {number} должно совпадать с количеством блоков.')
+    expanded = set()
+    for row in group:
+        source = row.get('source_code')
+        if (source not in packages or row.get('code') in packages or not row.get('code')
+                or row.get('is_box') or row.get('is_barcode') or MoySkladService._scan_units(row) != 1):
+            raise ValueError(f'Проверьте вложенные марки блоков в строке УПД {number}.')
+        expanded.add(source)
+    if expanded != packages:
+        raise ValueError(f'Для пересчёта строки УПД {number} в штуки нужен состав всех блоков. Включите проверку ЧЗ и раскройте блоки.')
+    return len(group)
+
+
 def _prepare_xml_rows(rows, lines, include_marked, preflight, supplemental_codes=()):
     """One financial position per source line, even when marking GTINs differ."""
     by_code = {}
+    block_lines = {i for i, line in enumerate(lines)
+                   if (line.get('unit_name') or '').strip().casefold().rstrip('.') in {'блок', 'бл'}}
     for index, line in enumerate(lines):
         for item in line['items']:
             for code in item['codes']:
@@ -106,14 +124,16 @@ def _prepare_xml_rows(rows, lines, include_marked, preflight, supplemental_codes
     by_line = defaultdict(list)
     supplemental = []
     supplemental_codes = set(supplemental_codes)
-    seen = set()
+    seen = {}
     for row in sorted(rows, key=lambda r: (source(r), r.get('code') or '')):
         index, _ = source(row)
         if row.get('code') and not row.get('is_barcode'):
             mark = MoySkladService._cis_dedup_key(row['code'])
             if mark in seen:
+                if index in block_lines or seen[mark] in block_lines:
+                    raise ValueError('Одна вложенная марка указана несколько раз. Проверьте состав блоков в УПД.')
                 continue
-            seen.add(mark)
+            seen[mark] = index
         if index < len(lines):
             by_line[index].append(row)
         elif ('xml_index' not in lines[0] or row.get('code') in supplemental_codes
@@ -122,12 +142,13 @@ def _prepare_xml_rows(rows, lines, include_marked, preflight, supplemental_codes
 
     product_lines = defaultdict(list)
     quantities = {}
+    prices = {}
     buckets = {}
     for index, line in enumerate(lines):
         items = line['items']
         group = by_line[index]
         marked = any(item['codes'] for item in items)
-        if preflight and marked and not include_marked:
+        if preflight and (index in block_lines or (marked and not include_marked)):
             continue  # Only count rows eligible for quantity-only submission here.
         products = {pid for pid in [line.get('product_id'), *(i.get('product_id') for i in items),
                                     *(r.get('product_id') for r in group)] if pid}
@@ -141,6 +162,13 @@ def _prepare_xml_rows(rows, lines, include_marked, preflight, supplemental_codes
         if qty is None or qty <= 0:
             raise ValueError(f'Проверьте количество товара в строке УПД {number}.')
         key = index, pid
+        price = line.get('price')
+        if index in block_lines:
+            pieces = _block_piece_quantity(line, group, qty, number)
+            if price is not None:
+                price = price * qty / pieces
+            qty = pieces
+        prices[key] = price
         quantities[key] = qty
         product_lines[pid].append(key)
         buckets[key] = group
@@ -159,7 +187,7 @@ def _prepare_xml_rows(rows, lines, include_marked, preflight, supplemental_codes
             group = [{'product_id': pid, 'code': '', 'is_barcode': True, 'is_box': False, 'quantity': qty}]
         for row in group:
             result.append({**row, 'product_id': pid, 'upd_line': index, 'expected_qty': qty,
-                           'price': lines[index].get('price'), 'vat': lines[index].get('vat')})
+                           'price': prices[index, pid], 'vat': lines[index].get('vat')})
     return result
 
 def _distribute_product_marks(buckets, quantities, product_lines, overflow):
