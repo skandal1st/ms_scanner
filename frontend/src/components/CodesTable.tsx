@@ -374,7 +374,7 @@ function ScanRow({
             {childCount > 0 && (
               <div className="scans-expanded__row" style={{ alignItems: 'flex-start' }}>
                 <span className="scans-expanded__label">Коды внутри ({childCount}):</span>
-                <div style={{ maxHeight: 160, overflowY: 'auto', fontSize: 11, fontFamily: 'monospace' }}>
+                <div className="scans-expanded__child-codes">
                   {scan.child_codes!.map((cc, i) => (
                     <div key={i}>{cc}</div>
                   ))}

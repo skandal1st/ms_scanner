@@ -603,6 +603,21 @@ html, body, #root { height: 100%; }
 }
 .scans-expanded__row { display: flex; gap: 10px; margin-bottom: 3px; }
 .scans-expanded__label { color: var(--ms-text-muted); min-width: 80px; }
+.scans-expanded__child-codes {
+  min-width: 0;
+  overflow: auto;
+  font: 11px/16px var(--ms-font-mono, monospace);
+  white-space: pre;
+}
+.scans-expanded__child-codes:has(> :nth-child(11)) {
+  height: 160px;
+  min-height: 64px;
+  max-height: max(160px, 70dvh);
+  resize: vertical;
+  border: 1px solid var(--ms-border);
+  border-radius: 4px;
+  padding-inline: 4px;
+}
 .scans-empty {
   display: flex;
   align-items: center;
